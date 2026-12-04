@@ -3293,10 +3293,42 @@ function renderDueReminder(){
   let html=`<div style="background:var(--bg);border:0.5px solid var(--border);border-radius:var(--radius-lg);padding:14px 16px;margin-bottom:14px">
     <div style="font-size:12px;font-weight:600;color:var(--text2);margin-bottom:10px">🔔 即將到期提醒</div>`;
 
-  // Overdue
+  // 合併所有提醒，統一按到期日排序（overdue 優先，其餘混排）
+  // 為每個提醒計算排序用的到期日時間戳
+  const reminderItems = [];
+
   overdue.forEach(a=>{
-    const diff=dayDiff(a.adjDue);
-    html+=`<div style="display:flex;align-items:center;gap:10px;padding:7px 0;border-bottom:0.5px solid var(--border)">
+    reminderItems.push({kind:'overdue', a, sortKey: new Date(a.adjDue||a.due).getTime()});
+  });
+  upcoming.forEach(a=>{
+    reminderItems.push({kind:'upcoming', a, sortKey: new Date(a.adjDue||a.due).getTime()});
+  });
+  billReminders.forEach(a=>{
+    reminderItems.push({kind:'bill', a, sortKey: a._dueDate.getTime()});
+  });
+  ccReminders.forEach(a=>{
+    const payDay=parseInt(a.payDay);
+    const thisM=new Date(today.getFullYear(),today.getMonth(),payDay);
+    const nextM=new Date(today.getFullYear(),today.getMonth()+1,payDay);
+    const pd=today<=thisM?thisM:nextM;
+    reminderItems.push({kind:'cc', a, sortKey: pd.getTime(), payDate: pd});
+  });
+  loanReminders.forEach(a=>{
+    reminderItems.push({kind:'loan', a, sortKey: a._loanPayDate.getTime()});
+  });
+
+  // overdue 固定在最前面，其餘按到期日升序
+  reminderItems.sort((x,y)=>{
+    const xOver=x.kind==='overdue'?0:1;
+    const yOver=y.kind==='overdue'?0:1;
+    if(xOver!==yOver) return xOver-yOver;
+    return x.sortKey-y.sortKey;
+  });
+
+  reminderItems.forEach(({kind, a, payDate})=>{
+    if(kind==='overdue'){
+      const diff=dayDiff(a.adjDue);
+      html+=`<div style="display:flex;align-items:center;gap:10px;padding:7px 0;border-bottom:0.5px solid var(--border)">
       <div style="width:8px;height:8px;border-radius:50%;background:${a.type==='ar'?'var(--green)':'var(--red)'};flex-shrink:0"></div>
       <div style="flex:1">
         <span style="font-size:13px;font-weight:500">${a.name}</span>
@@ -3307,15 +3339,12 @@ function renderDueReminder(){
       <span style="font-size:13px;font-weight:600;color:${a.type==='ar'?'var(--green)':'var(--red)'};flex-shrink:0;margin-right:6px">${a.type==='ar'?'+':'-'}${fmt(a.amount,a.currency)}</span>
       <button onclick="markArPaid(${a.id})" style="flex-shrink:0;padding:4px 10px;font-size:12px;font-weight:500;background:${a.type==='ar'?'var(--green)':'var(--red)'};color:#fff;border:none;border-radius:var(--radius);cursor:pointer;font-family:inherit">結清</button>
     </div>`;
-  });
-
-  // Upcoming AR/AP
-  upcoming.forEach(a=>{
-    const diff=dayDiff(a.adjDue);
-    const dotColor=diff===0?'#F97316':diff<=3?'#F59E0B':'#3B82F6';
-    const badgeBg=diff===0?'#FFF7ED':diff<=3?'#FFFBEB':'#EFF6FF';
-    const badgeColor=diff===0?'#9A3412':diff<=3?'#92400E':'#1D4ED8';
-    html+=`<div style="display:flex;align-items:center;gap:10px;padding:7px 0;border-bottom:0.5px solid var(--border)">
+    } else if(kind==='upcoming'){
+      const diff=dayDiff(a.adjDue);
+      const dotColor=diff===0?'#F97316':diff<=3?'#F59E0B':'#3B82F6';
+      const badgeBg=diff===0?'#FFF7ED':diff<=3?'#FFFBEB':'#EFF6FF';
+      const badgeColor=diff===0?'#9A3412':diff<=3?'#92400E':'#1D4ED8';
+      html+=`<div style="display:flex;align-items:center;gap:10px;padding:7px 0;border-bottom:0.5px solid var(--border)">
       <div style="width:8px;height:8px;border-radius:50%;background:${a.type==='ar'?'var(--green)':'var(--red)'};flex-shrink:0"></div>
       <div style="flex:1">
         <span style="font-size:13px;font-weight:500">${a.name}</span>
@@ -3326,26 +3355,21 @@ function renderDueReminder(){
       <span style="font-size:13px;font-weight:600;color:${a.type==='ar'?'var(--green)':'var(--red)'};flex-shrink:0;margin-right:6px">${a.type==='ar'?'+':'-'}${fmt(a.amount,a.currency)}</span>
       <button onclick="markArPaid(${a.id})" style="flex-shrink:0;padding:4px 10px;font-size:12px;font-weight:500;background:${a.type==='ar'?'var(--green)':'var(--red)'};color:#fff;border:none;border-radius:var(--radius);cursor:pointer;font-family:inherit">結清</button>
     </div>`;
-  });
-
-  // Credit card reminders
-  // 信用卡結帳提醒
-  billReminders.forEach(a=>{
-    // 計算本期帳單（同 quickCreditPayment 邏輯，排除未來分期）
-    let billAmt=0;
-    if(a.manualBill){
-      billAmt=a.manualBill;
-    } else if(a.billDay&&a._currBill){
-      const prevBillR=new Date(a._currBill.getFullYear(),a._currBill.getMonth()-1,a.billDay);
-      const prevStrR=prevBillR.getFullYear()+'-'+String(prevBillR.getMonth()+1).padStart(2,'0')+'-'+String(a.billDay).padStart(2,'0');
-      const currStrR=a._currBill.getFullYear()+'-'+String(a._currBill.getMonth()+1).padStart(2,'0')+'-'+String(a.billDay).padStart(2,'0');
-      const todayStrR=todayStr();
-      const bt=txns.filter(t=>String(t.acctId)===String(a.id)&&t.currency===a.currency&&t.type!=='xfer'&&t.date>=prevStrR&&t.date<currStrR&&!(t.installmentGroup&&t.date>todayStrR));
-      billAmt=bt.reduce((s,t)=>s+(t.type==='out'?t.amount:-(t.amount)),0);
-    }
-    const dueStr=`${a._dueDate.getMonth()+1}/${a._dueDate.getDate()}`;
-    const diffLabel=a._diffDue<0?`逾期${Math.abs(a._diffDue)}天`:a._diffDue===0?'今天到期':`還有${a._diffDue}天到期`;
-    html+=`<div style="display:flex;align-items:center;gap:10px;padding:7px 0;border-bottom:0.5px solid var(--border)">
+    } else if(kind==='bill'){
+      let billAmt=0;
+      if(a.manualBill){
+        billAmt=a.manualBill;
+      } else if(a.billDay&&a._currBill){
+        const prevBillR=new Date(a._currBill.getFullYear(),a._currBill.getMonth()-1,a.billDay);
+        const prevStrR=prevBillR.getFullYear()+'-'+String(prevBillR.getMonth()+1).padStart(2,'0')+'-'+String(a.billDay).padStart(2,'0');
+        const currStrR=a._currBill.getFullYear()+'-'+String(a._currBill.getMonth()+1).padStart(2,'0')+'-'+String(a.billDay).padStart(2,'0');
+        const todayStrR=todayStr();
+        const bt=txns.filter(t=>String(t.acctId)===String(a.id)&&t.currency===a.currency&&t.type!=='xfer'&&t.date>=prevStrR&&t.date<currStrR&&!(t.installmentGroup&&t.date>todayStrR));
+        billAmt=bt.reduce((s,t)=>s+(t.type==='out'?t.amount:-(t.amount)),0);
+      }
+      const dueStr=`${a._dueDate.getMonth()+1}/${a._dueDate.getDate()}`;
+      const diffLabel=a._diffDue<0?`逾期${Math.abs(a._diffDue)}天`:a._diffDue===0?'今天到期':`還有${a._diffDue}天到期`;
+      html+=`<div style="display:flex;align-items:center;gap:10px;padding:7px 0;border-bottom:0.5px solid var(--border)">
       <div style="width:8px;height:8px;border-radius:50%;background:var(--red);flex-shrink:0"></div>
       <div style="flex:1;min-width:0">
         <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
@@ -3358,15 +3382,11 @@ function renderDueReminder(){
       <span style="font-size:13px;font-weight:600;color:var(--red);flex-shrink:0;margin-right:6px">-${fmt(billAmt,a.currency)}</span>
       <button onclick="quickCreditPayment(${a.id})" style="flex-shrink:0;padding:4px 10px;font-size:12px;font-weight:500;background:var(--red);color:#fff;border:none;border-radius:var(--radius);cursor:pointer;font-family:inherit">繳費</button>
     </div>`;
-  });
-  ccReminders.forEach(a=>{
-    const payDay=parseInt(a.payDay);
-    const thisMonth=new Date(today.getFullYear(),today.getMonth(),payDay);
-    const nextMonth=new Date(today.getFullYear(),today.getMonth()+1,payDay);
-    const payDate=today<=thisMonth?thisMonth:nextMonth;
-    const diff=Math.round((payDate-today)/(1000*60*60*24));
-    const bal=acctBalance(a);
-    html+=`<div style="display:flex;align-items:center;gap:10px;padding:7px 0;border-bottom:0.5px solid var(--border)">
+    } else if(kind==='cc'){
+      const diff=Math.round((payDate-today)/(1000*60*60*24));
+      const bal=acctBalance(a);
+      const payDay=parseInt(a.payDay);
+      html+=`<div style="display:flex;align-items:center;gap:10px;padding:7px 0;border-bottom:0.5px solid var(--border)">
       <div style="width:8px;height:8px;border-radius:50%;background:var(--red);flex-shrink:0"></div>
       <div style="flex:1">
         <span style="font-size:13px;font-weight:500">${a.name}</span>
@@ -3376,16 +3396,10 @@ function renderDueReminder(){
       <span style="font-size:13px;font-weight:600;color:var(--red);flex-shrink:0;margin-right:6px">${fmt(Math.abs(bal),a.currency)}</span>
       <button onclick="quickCreditPayment(${a.id})" style="flex-shrink:0;padding:4px 10px;font-size:12px;font-weight:500;background:var(--red);color:#fff;border:none;border-radius:var(--radius);cursor:pointer;font-family:inherit">繳費</button>
     </div>`;
-  });
-
-  // Loan reminders
-  loanReminders.forEach(a=>{
-    const lDay=parseInt(a.loanDay);
-    const thisMonth=new Date(today.getFullYear(),today.getMonth(),lDay);
-    const nextMonth=new Date(today.getFullYear(),today.getMonth()+1,lDay);
-    const payDate=today<=thisMonth?thisMonth:nextMonth;
-    const diff=Math.round((payDate-today)/(1000*60*60*24));
-    html+=`<div style="display:flex;align-items:center;gap:10px;padding:7px 0;border-bottom:0.5px solid var(--border)">
+    } else if(kind==='loan'){
+      const diff=Math.round((a._loanPayDate-today)/(1000*60*60*24));
+      const lDay=parseInt(a.loanDay);
+      html+=`<div style="display:flex;align-items:center;gap:10px;padding:7px 0;border-bottom:0.5px solid var(--border)">
       <div style="width:8px;height:8px;border-radius:50%;background:var(--red);flex-shrink:0"></div>
       <div style="flex:1">
         <span style="font-size:13px;font-weight:500">${a.name}</span>
@@ -3395,6 +3409,7 @@ function renderDueReminder(){
       <span style="font-size:13px;font-weight:600;color:var(--red);flex-shrink:0;margin-right:6px">${fmt(a.loanPayment,a.currency)}</span>
       <button onclick="quickLoanPayment(${a.id})" style="flex-shrink:0;padding:4px 10px;font-size:12px;font-weight:500;background:var(--red);color:#fff;border:none;border-radius:var(--radius);cursor:pointer;font-family:inherit">還款</button>
     </div>`;
+    }
   });
 
   html+='</div>';
