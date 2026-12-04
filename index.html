@@ -2579,6 +2579,7 @@ function confirmSettle(id){
   const sub=document.getElementById('ar-settle-sub')?.value||null;
   const settleAmt=parseFloat(document.getElementById('ar-settle-amt')?.value)||a.amount;
   if(settleAmt<=0){alert('請輸入有效金額');return;}
+  if(settleAmt>a.amount){alert('結清金額不能超過總額 '+fmt(a.amount,a.currency));return;}
   const isPartial = settleAmt < a.amount;
 
   if(a.type==='ap' && acctId && !isPartial){
@@ -2609,7 +2610,7 @@ function confirmSettle(id){
     const nextDue=nextRecurringDate(a.due, a.freq);
     arItems.unshift({id:Date.now()+1, type:a.type, name:a.name,
       amount:a.amount, currency:a.currency,
-      due:nextDue, note:a.note, acctId:a.acctId, recurring:true, freq:a.freq, status:'unpaid'});
+      due:nextDue, note:a.note, acctId:a.acctId, cat:a.cat||null, sub:a.sub||null, recurring:true, freq:a.freq, status:'unpaid'});
   }
   sv(); closeEdit(); renderAr(); renderDashboard(); renderAcctOverview();
 }
@@ -2756,7 +2757,7 @@ function confirmApFxInvest(arId, acctId, fromAmt, fromCur, date, cat, sub, debit
     const nextDue=nextRecurringDate(a.due, a.freq);
     arItems.unshift({id:Date.now()+1, type:a.type, name:a.name,
       amount:a.amount, currency:a.currency,
-      due:nextDue, note:a.note, acctId:a.acctId, recurring:true, freq:a.freq, status:'unpaid'});
+      due:nextDue, note:a.note, acctId:a.acctId, cat:a.cat||null, sub:a.sub||null, recurring:true, freq:a.freq, status:'unpaid'});
   }
   sv(); closeEdit(); renderAr(); renderDashboard(); renderAcctOverview();
 }
@@ -5288,13 +5289,7 @@ function switchTab(t,el){
   el.classList.add('active');
   if(t==='dashboard') renderDashboard();
   if(t==='txn'){ refreshAcctSelects(); renderCalendar(); renderTxnList(); }
-  if(t==='ar'){
-    // 初始化應收應付分類選單
-    const cats=currentArType==='ap'?CATS_OUT:CATS_IN;
-    const catSel=document.getElementById('ar-cat');
-    if(catSel&&catSel.options.length<=1) catSel.innerHTML='<option value="">不指定</option>'+cats.map(c=>`<option>${c}</option>`).join('');
-    renderAr();
-  }
+  if(t==='ar') renderAr();
   if(t==='budget') renderBudget();
   if(t==='tags') renderTags();
   if(t==='projects'){ renderProjects(); refreshProjectSelect(); }
@@ -5308,11 +5303,6 @@ loadAll();
 const fmEl=document.getElementById('filter-month'); if(fmEl) fmEl.value=thisMonth();
 setTimeout(()=>renderCalendar(), 100);
 populateCats();
-// 初始化應收分類選單（預設 ar 型態）
-(function(){
-  const catSel=document.getElementById('ar-cat');
-  if(catSel) catSel.innerHTML='<option value="">不指定</option>'+CATS_IN.map(c=>`<option>${c}</option>`).join('');
-})();
 refreshAcctSelects();
 </script>
 </body>
